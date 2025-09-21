@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Flappy Dragon</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #87CEEB; font-family: sans-serif; }
+  canvas { display: block; margin: auto; background: #87CEEB; }
+  #menu { position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+          text-align: center; color: #fff; }
+  button { margin: 5px; padding: 10px 20px; font-size: 16px; }
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>Flappy Dragon</h1>
+  <p>Coins: <span id="coinDisplay">0</span></p>
+  <button onclick="startGame('red')">Red Dragon (Default)</button>
+  <button onclick="startGame('black')">Black Dragon (Teleport)</button>
+  <button onclick="startGame('white')">White Dragon (Clear All)</button>
+  <button onclick="startGame('big')">Big Dragon (2 Lives)</button>
+  <button onclick="startGame('green')">Green Dragon (Consume & Shoot)</button>
+  <p>Highscore: <span id="highscoreDisplay">0</span></p>
+</div>
+<canvas id="gameCanvas" width="480" height="640"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let dragon = {x: 80, y: 320, width: 50, height: 50, dy: 0, color: 'red', fireCooldown: 0};
+let obstacles = [];
+let coins = [];
+let score = 0;
+let highscore = localStorage.getItem('flappyDragonHighscore') || 0;
+let coinsCollected = 0;
+let gameRunning = false;
+let selectedDragon = 'red';
+let gravity = 0.6;
+let gameSpeed = 2;
+
+// Dragon abilities cooldown
+let abilityCooldown = 0;
+
+document.getElementById('highscoreDisplay').innerText = highscore;
+document.getElementById('coinDisplay').innerText = coinsCollected;
+
+// Handle input
+document.addEventListener('keydown', e => {
+  if(e.code === 'Space') dragon.dy = -8;
+  if(e.code === 'KeyF') fireDragon();
+});
+
+document.addEventListener('click', e => dragon.dy = -8);
+
+function startGame(dragonType) {
+  selectedDragon = dragonType;
+  dragon.color = dragonType === 'red' ? 'red' : dragonType === 'black' ? 'black' : dragonType === 'white' ? 'white' : dragonType === 'big' ? 'orange' : 'green';
+  dragon.y = 320; dragon.dy = 0;
+  obstacles = []; coins = []; score = 0; gameRunning = true; abilityCooldown = 0;
+  if(dragonType === 'big') dragon.lives = 2;
+  requestAnimationFrame(gameLoop);
+}
+
+function fireDragon() {
+  if(selectedDragon !== 'red') return;
+  if(dragon.fireCooldown <= 0) {
+    dragon.fireCooldown = 20;
+    // Fire projectile logic (simple rectangle for now)
+    projectiles.push({x: dragon.x + dragon.width, y: dragon.y + dragon.height/2, width: 20, height: 5});
+  }
+}
+
+let projectiles = [];
+
+function spawnObstacle() {
+  let gap = 150;
+  let topHeight = Math.random() * (canvas.height - gap - 100) + 50;
+  obstacles.push({x: canvas.width, y: 0, width: 60, height: topHeight, destructible: false});
+  obstacles.push({x: canvas.width, y: topHeight + gap, width: 60, height: canvas.height - topHeight - gap, destructible: false});
+  // Random destructible obstacle
+  if(Math.random() < 0.5) obstacles.push({x: canvas.width, y: Math.random() * (canvas.height - 50), width: 40, height: 40, destructible: true});
+}
+
+function spawnCoin() {
+  coins.push({x: canvas.width, y: Math.random() * (canvas.height - 30), width: 20, height: 20});
+}
+
+function gameLoop() {
+  if(!gameRunning) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Update dragon
+  dragon.dy += gravity;
+  dragon.y += dragon.dy;
+  if(dragon.y + dragon.height > canvas.height || dragon.y < 0) endGame();
+  if(dragon.fireCooldown > 0) dragon.fireCooldown--;
+
+  // Draw dragon
+  ctx.fillStyle = dragon.color;
+  ctx.fillRect(dragon.x, dragon.y, dragon.width, dragon.height);
+
+  // Update obstacles
+  if(Math.random() < 0.02) spawnObstacle();
+  obstacles.forEach((obs, i) => {
+    obs.x -= gameSpeed;
+    ctx.fillStyle = obs.destructible ? 'brown' : 'gray';
+    ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+
+    // Collision
+    if(dragon.x < obs.x + obs.width && dragon.x + dragon.width > obs.x &&
+       dragon.y < obs.y + obs.height && dragon.y + dragon.height > obs.y) {
+      if(obs.destructible && selectedDragon === 'red') { obstacles.splice(i,1); score++; return; }
+      if(selectedDragon === 'big' && dragon.lives > 1) { dragon.lives--; obstacles.splice(i,1); return; }
+      endGame();
+    }
+
+    if(obs.x + obs.width < 0) { obstacles.splice(i,1); score++; }
+  });
+
+  // Update projectiles
+  projectiles.forEach((p, i) => {
+    p.x += 10;
+    ctx.fillStyle = 'orange';
+    ctx.fillRect(p.x, p.y, p.width, p.height);
+    obstacles.forEach((obs, j) => {
+      if(obs.destructible && p.x < obs.x + obs.width && p.x + p.width > obs.x &&
+         p.y < obs.y + obs.height && p.y + p.height > obs.y) {
+        obstacles.splice(j,1);
+        projectiles.splice(i,1);
+      }
+    });
+  });
+
+  // Update coins
+  if(Math.random() < 0.01) spawnCoin();
+  coins.forEach((c, i) => {
+    c.x -= gameSpeed;
+    ctx.fillStyle = 'yellow';
+    ctx.fillRect(c.x, c.y, c.width, c.height);
+    if(dragon.x < c.x + c.width && dragon.x + dragon.width > c.x &&
+       dragon.y < c.y + c.height && dragon.y + dragon.height > c.y) {
+      coinsCollected++; document.getElementById('coinDisplay').innerText = coinsCollected;
+      coins.splice(i,1);
+    }
+    if(c.x + c.width < 0) coins.splice(i,1);
+  });
+
+  // Draw score
+  ctx.fillStyle = 'black';
+  ctx.font = '24px Arial';
+  ctx.fillText('Score: ' + score, 10, 30);
+
+  requestAnimationFrame(gameLoop);
+}
+
+function endGame() {
+  gameRunning = false;
+  if(score > highscore) { highscore = score; localStorage.setItem('flappyDragonHighscore', highscore); }
+  document.getElementById('highscoreDisplay').innerText = highscore;
+  alert('Game Over! Score: ' + score);
+}
+</script>
+</body>
+</html>
